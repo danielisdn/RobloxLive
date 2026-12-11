@@ -136,13 +136,21 @@ func parse(v string) ([3]int, bool) {
 }
 
 func get(ctx context.Context, u string) (*http.Response, error) {
+	return getRange(ctx, u, 0)
+}
+
+// getRange: from > 0 thì xin tải tiếp từ byte from (chấp nhận 206 hoặc 200).
+func getRange(ctx context.Context, u string, from int64) (*http.Response, error) {
 	req, _ := http.NewRequestWithContext(ctx, "GET", u, nil)
 	req.Header.Set("User-Agent", userAgent)
+	if from > 0 {
+		req.Header.Set("Range", fmt.Sprintf("bytes=%d-", from))
+	}
 	r, err := (&http.Client{}).Do(req) // tải file lớn: không đặt timeout tổng, dùng ctx
 	if err != nil {
 		return nil, err
 	}
-	if r.StatusCode != 200 {
+	if r.StatusCode != 200 && r.StatusCode != 206 {
 		r.Body.Close()
 		return nil, fmt.Errorf("HTTP %d", r.StatusCode)
 	}
@@ -173,43 +181,80 @@ func Download(ctx context.Context, info *Info, progress func(done, total int64))
 	if err != nil {
 		return "", fmt.Errorf("không ghi được vào thư mục app (thử chuyển app ra Desktop hoặc chạy quyền admin): %w", err)
 	}
-	r, err = get(ctx, info.exeURL)
-	if err != nil {
-		f.Close()
-		os.Remove(newPath)
-		return "", fmt.Errorf("tải bản mới: %w", err)
-	}
-	defer r.Body.Close()
 	h := sha256.New()
-	total := r.ContentLength
-	if total <= 0 {
-		total = info.Size
-	}
+	total := info.Size
 	var done int64
 	buf := make([]byte, 256*1024)
 	last := time.Time{}
-	for {
-		n, rerr := r.Body.Read(buf)
-		if n > 0 {
-			if _, err := f.Write(buf[:n]); err != nil {
-				f.Close()
-				os.Remove(newPath)
-				return "", err
+	fail := func(err error) (string, error) {
+		f.Close()
+		os.Remove(newPath)
+		return "", err
+	}
+
+	// Mạng chập chờn: đứt thì tải tiếp từ byte đã có (HTTP Range), tối đa 8 lần.
+	const maxTries = 8
+	for try := 1; ; try++ {
+		// Treo quá 30 giây không nhận byte nào = coi như đứt, tải tiếp.
+		actx, acancel := context.WithCancel(ctx)
+		idle := time.AfterFunc(30*time.Second, acancel)
+		r, err := getRange(actx, info.exeURL, done)
+		if err == nil && done > 0 && r.StatusCode == 200 {
+			// Máy chủ không hỗ trợ tải tiếp: làm lại từ đầu.
+			done = 0
+			h.Reset()
+			if _, err := f.Seek(0, io.SeekStart); err != nil {
+				r.Body.Close()
+				return fail(err)
 			}
-			h.Write(buf[:n])
-			done += int64(n)
-			if progress != nil && time.Since(last) > 200*time.Millisecond {
-				progress(done, total)
-				last = time.Now()
-			}
+			f.Truncate(0)
 		}
-		if rerr == io.EOF {
+		if err == nil {
+			if total <= 0 && r.ContentLength > 0 {
+				total = done + r.ContentLength
+			}
+			for {
+				n, rerr := r.Body.Read(buf)
+				idle.Reset(30 * time.Second)
+				if n > 0 {
+					if _, werr := f.Write(buf[:n]); werr != nil {
+						r.Body.Close()
+						return fail(werr)
+					}
+					h.Write(buf[:n])
+					done += int64(n)
+					if progress != nil && time.Since(last) > 200*time.Millisecond {
+						progress(done, total)
+						last = time.Now()
+					}
+				}
+				if rerr != nil {
+					if rerr != io.EOF {
+						err = rerr
+					}
+					break
+				}
+			}
+			r.Body.Close()
+		}
+		idle.Stop()
+		acancel()
+		if err == nil && (total <= 0 || done >= total) {
 			break
 		}
-		if rerr != nil {
-			f.Close()
-			os.Remove(newPath)
-			return "", fmt.Errorf("tải bị gián đoạn: %w", rerr)
+		if err == nil {
+			err = fmt.Errorf("mới nhận %d/%d byte", done, total)
+		}
+		if ctx.Err() != nil {
+			return fail(ctx.Err())
+		}
+		if try >= maxTries {
+			return fail(fmt.Errorf("tải bị gián đoạn nhiều lần, thử lại sau: %w", err))
+		}
+		select {
+		case <-ctx.Done():
+			return fail(ctx.Err())
+		case <-time.After(time.Duration(try*2) * time.Second):
 		}
 	}
 	if err := f.Close(); err != nil {
@@ -246,8 +291,18 @@ func Install(newPath string) error {
 		return fmt.Errorf("không thay được file app: %w", err)
 	}
 	// App chỉ cho chạy 1 bản cùng lúc, nên đợi 2 giây cho bản này thoát rồi mới mở bản mới.
-	c := exec.Command("cmd", "/C", "ping -n 3 127.0.0.1 >nul & start \"\" \""+self+"\"")
-	c.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: 0x08000000}
+	return relaunchLater(self)
+}
+
+// relaunchLater mở lại exe sau ~2 giây qua cmd. Phải tự ghép dòng lệnh (CmdLine):
+// cách Go tự thêm \" vào tham số thì cmd.exe không hiểu.
+func relaunchLater(exe string) error {
+	c := exec.Command("cmd.exe")
+	c.SysProcAttr = &syscall.SysProcAttr{
+		HideWindow:    true,
+		CreationFlags: 0x08000000,
+		CmdLine:       `cmd.exe /S /C "ping -n 3 127.0.0.1 >nul & start "" "` + exe + `""`,
+	}
 	return c.Start()
 }
 

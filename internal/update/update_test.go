@@ -1,6 +1,9 @@
 package update
 
-import "testing"
+import (
+	"os"
+	"testing"
+)
 
 func TestNewer(t *testing.T) {
 	cases := []struct {
@@ -38,5 +41,16 @@ func TestTrustedURL(t *testing.T) {
 		if trustedURL(b) {
 			t.Errorf("accepted %s", b)
 		}
+	}
+}
+
+// Chạy tay: RELAUNCH_EXE=<đường dẫn exe> go test -run TestRelaunch ./internal/update
+func TestRelaunch(t *testing.T) {
+	exe := os.Getenv("RELAUNCH_EXE")
+	if exe == "" {
+		t.Skip("đặt RELAUNCH_EXE để thử")
+	}
+	if err := relaunchLater(exe); err != nil {
+		t.Fatal(err)
 	}
 }
