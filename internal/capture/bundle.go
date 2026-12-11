@@ -1,8 +1,8 @@
 package capture
 
 import (
-	"compress/gzip"
 	"bytes"
+	"compress/gzip"
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"

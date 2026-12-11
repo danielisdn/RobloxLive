@@ -133,4 +133,3 @@ func parseHex(s string, def color.Color) color.Color {
 	}
 	return color.RGBA{uint8(v >> 16), uint8(v >> 8), uint8(v), 255}
 }
-

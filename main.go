@@ -12,10 +12,14 @@ import (
 //go:embed all:frontend/dist
 var assets embed.FS
 
+// Version được gắn lúc build bản phát hành: -ldflags "-X main.Version=0.2.0".
+// "dev" = bản tự build, không tự kiểm tra cập nhật.
+var Version = "dev"
+
 func main() {
 	app := NewApp()
 	err := wails.Run(&options.App{
-		Title:     "RobloxLive",
+		Title:     "RobloxLive " + Version,
 		Width:     1100,
 		Height:    780,
 		MinWidth:  900,

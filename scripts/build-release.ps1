@@ -3,7 +3,8 @@
 #   powershell -ExecutionPolicy Bypass -File scripts\build-release.ps1
 #   powershell -ExecutionPolicy Bypass -File scripts\build-release.ps1 -FFmpeg D:\ffmpeg\bin\ffmpeg.exe
 param(
-    [string]$FFmpeg = ""
+    [string]$FFmpeg = "",
+    [string]$Version = "dev"   # vd 0.2.0 — gắn vào exe để app biết đường tự cập nhật
 )
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
@@ -30,9 +31,9 @@ Write-Host ("đã nén: {0:N0} MB" -f ((Get-Item $gz).Length / 1MB))
 # 2) Build với tag bundle
 # PowerShell 5.1 coi chữ wails in ra stderr là lỗi khi Stop, nên tạm tắt.
 $ErrorActionPreference = 'Continue'
-wails build -clean -tags bundle -ldflags "-s -w"
+wails build -clean -tags bundle -ldflags "-s -w -X main.Version=$Version"
 $ErrorActionPreference = 'Stop'
 if ($LASTEXITCODE -ne 0) { throw "wails build lỗi" }
 
 $exe = Join-Path $root 'build\bin\RobloxLive.exe'
-Write-Host ("xong: {0} ({1:N0} MB)" -f $exe, ((Get-Item $exe).Length / 1MB))
+Write-Host ("xong: {0} bản {2} ({1:N0} MB)" -f $exe, ((Get-Item $exe).Length / 1MB), $Version)

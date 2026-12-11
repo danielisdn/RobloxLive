@@ -352,6 +352,7 @@ export namespace main {
 	    platforms: Record<string, PlatformInfo>;
 	    run?: liveRun;
 	    configDir: string;
+	    version: string;
 	    ffmpeg: string;
 	
 	    static createFrom(source: any = {}) {
@@ -366,6 +367,7 @@ export namespace main {
 	        this.platforms = this.convertValues(source["platforms"], PlatformInfo, true);
 	        this.run = this.convertValues(source["run"], liveRun);
 	        this.configDir = source["configDir"];
+	        this.version = source["version"];
 	        this.ffmpeg = source["ffmpeg"];
 	    }
 	
@@ -442,6 +444,29 @@ export namespace platform {
 	        this.live = source["live"];
 	        this.ended = source["ended"];
 	        this.error = source["error"];
+	    }
+	}
+
+}
+
+export namespace update {
+	
+	export class Info {
+	    version: string;
+	    notes: string;
+	    pageUrl: string;
+	    size: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new Info(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.version = source["version"];
+	        this.notes = source["notes"];
+	        this.pageUrl = source["pageUrl"];
+	        this.size = source["size"];
 	    }
 	}
 

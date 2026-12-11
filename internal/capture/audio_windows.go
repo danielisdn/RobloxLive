@@ -20,13 +20,13 @@ const (
 )
 
 const (
-	autoConvertPCM        = 0x80000000
-	srcDefaultQuality     = 0x08000000
-	waveFormatIEEEFloat   = 3
-	waveFormatExtensible  = 0xFFFE
-	refTimesPerSec        = 10_000_000
-	bufferDuration        = refTimesPerSec / 5 // 200 ms
-	silentFlag            = wca.AUDCLNT_BUFFERFLAGS_SILENT
+	autoConvertPCM       = 0x80000000
+	srcDefaultQuality    = 0x08000000
+	waveFormatIEEEFloat  = 3
+	waveFormatExtensible = 0xFFFE
+	refTimesPerSec       = 10_000_000
+	bufferDuration       = refTimesPerSec / 5 // 200 ms
+	silentFlag           = wca.AUDCLNT_BUFFERFLAGS_SILENT
 )
 
 // AudioSource: "system" (âm thanh đang phát ra loa, loopback) hoặc "mic".

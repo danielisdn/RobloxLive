@@ -25,6 +25,8 @@ let lastStats = null;
 let logLines = [];
 let checks = null;
 let busy = {};
+let updInfo = null;      // bản mới trên GitHub
+let updProgress = null;  // {done,total} khi đang tải
 let pending = {}; // ô mật (key, secret, token) đã gõ nhưng chưa lưu — giữ qua các lần vẽ lại
 
 function toast(msg, isErr) {
@@ -70,6 +72,8 @@ function draw() {
   $('#app').innerHTML = `
     <header class="top"><span class="dot"></span><h1>RobloxLive</h1>
       <span class="muted">${esc(cfg?.gameName || '')}</span><span class="spacer"></span>
+      ${updInfo && !updProgress ? `<button class="primary" id="doupdate" title="${esc(updInfo.notes)}">⬆ Cập nhật bản ${esc(updInfo.version)}</button>` : ''}
+      <span class="muted" style="font-size:12px">v${esc(st?.version || '')}</span>
       ${showGear ? '<button id="gear">⚙ Cài đặt</button>' : ''}
     </header>
     <main>${body}</main>
@@ -80,6 +84,11 @@ function draw() {
 
 function overlay() {
   if (!st) return '';
+  if (updProgress) {
+    const pct = updProgress.total ? Math.floor(updProgress.done * 100 / updProgress.total) : 0;
+    return `<div class="overlay"><div class="spin"></div><h2>Đang tải bản ${esc(updInfo?.version)}… ${pct}%</h2>
+      <div class="muted">Tải xong app tự khởi động lại.</div></div>`;
+  }
   if (st.phase === 'countdown') {
     return `<div class="overlay"><div class="count" id="count">${countdownN ?? ''}</div>
       <div class="muted">Đang chuẩn bị bài live…</div><button id="cancel">Huỷ</button></div>`;
@@ -315,6 +324,12 @@ function viewSetup() {
     ${st.ffmpeg ? '' : '<div class="errtxt" style="margin-top:6px">Không tìm thấy ffmpeg.exe — đặt ffmpeg.exe cạnh RobloxLive.exe.</div>'}
   </div>
 
+  <div class="card"><h2>7. Phiên bản</h2>
+    <div class="row"><div>Đang dùng bản <b>${esc(st.version)}</b>${updInfo ? ` — có bản mới <b>${esc(updInfo.version)}</b>` : ''}</div>
+      <button class="shrink" id="checkupd" ${st.version === 'dev' ? 'disabled title="Bản tự build không tự cập nhật"' : ''}>${busy.cu ? 'Đang kiểm tra…' : 'Kiểm tra cập nhật'}</button>
+      ${updInfo ? '<button class="shrink primary" id="doupdate2">Cập nhật ngay</button>' : ''}</div>
+  </div>
+
   <div class="savebar">${st.config.setupDone ? '<button id="setupcancel">Huỷ thay đổi</button>' : ''}<button class="primary" id="save">${busy.save ? 'Đang lưu…' : 'Lưu & sang màn LIVE'}</button></div>`;
 }
 
@@ -370,6 +385,21 @@ function schedulePreview() {
 function on(sel, ev, fn) { const el = $(sel); if (el) el.addEventListener(ev, fn); }
 
 function bind() {
+  const doUpdate = () => {
+    if (!confirm(`Cập nhật lên bản ${updInfo.version}? App sẽ tự tải về và khởi động lại.`)) return;
+    act('upd', async () => {
+      updProgress = { done: 0, total: updInfo.size || 0 };
+      draw();
+      try { await Go.ApplyUpdate(); } catch (e) { updProgress = null; throw e; }
+    });
+  };
+  on('#doupdate', 'click', doUpdate);
+  on('#doupdate2', 'click', doUpdate);
+  on('#checkupd', 'click', () => act('cu', async () => {
+    collect();
+    updInfo = await Go.CheckUpdate();
+    if (!updInfo) toast('Đang là bản mới nhất');
+  }));
   on('#gear', 'click', async () => { await Go.OpenSetup(); await refresh(); checks = null; draw(); });
   document.querySelectorAll('[data-url]').forEach((b) => b.addEventListener('click', () => Go.OpenURL(b.dataset.url)));
 
@@ -519,8 +549,16 @@ EventsOn('log', (l) => {
 });
 EventsOn('encoders', async () => { st.encoders = (await Go.GetState()).encoders; if (st.phase === 'setup') { collect(); draw(); } });
 
+EventsOn('update-progress', (p) => {
+  updProgress = p;
+  const h = document.querySelector('.overlay h2');
+  if (h) h.textContent = `Đang tải bản ${updInfo?.version}… ${p.total ? Math.floor(p.done * 100 / p.total) : 0}%`;
+});
+
 (async () => {
   await refresh();
+  // Kiểm tra bản mới ngầm, không chặn giao diện.
+  Go.CheckUpdate().then((u) => { if (u) { updInfo = u; if (st.phase !== 'setup') draw(); else { collect(); draw(); } } }).catch(() => {});
   logLines = await Go.GetLog() || [];
   if (st.phase === 'ready') await loadReady(); else draw();
 })();

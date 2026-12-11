@@ -24,6 +24,7 @@ import (
 	"robloxlive/internal/platform"
 	"robloxlive/internal/roblox"
 	"robloxlive/internal/thumb"
+	"robloxlive/internal/update"
 )
 
 // Phases.
@@ -49,6 +50,8 @@ type App struct {
 	run      *liveRun // buổi đang chạy (countdown → done)
 	fbPages  []platform.FBPage
 	logLines []string
+	upd      *update.Info // bản mới tìm thấy
+	updating bool
 }
 
 // liveRun là trạng thái 1 buổi live; ghi ra session.json để khôi phục.
@@ -69,6 +72,7 @@ func NewApp() *App { return &App{phase: PhaseSetup} }
 
 func (a *App) startup(ctx context.Context) {
 	a.ctx = ctx
+	update.Cleanup()
 	cfg, err := config.Load()
 	if err != nil {
 		a.logf("đọc cấu hình lỗi: %v (dùng mặc định)", err)
@@ -117,6 +121,7 @@ type State struct {
 	Platforms map[string]PlatformInfo `json:"platforms"`
 	Run       *liveRun                `json:"run"`
 	ConfigDir string                  `json:"configDir"`
+	Version   string                  `json:"version"`
 	FFmpeg    string                  `json:"ffmpeg"`
 }
 
@@ -135,7 +140,7 @@ func (a *App) GetState() State {
 	if err != nil {
 		ff = ""
 	}
-	return State{Phase: a.phase, Config: a.cfg, Encoders: a.encoders, Platforms: pi, Run: a.run, ConfigDir: dir, FFmpeg: ff}
+	return State{Phase: a.phase, Config: a.cfg, Encoders: a.encoders, Platforms: pi, Run: a.run, ConfigDir: dir, FFmpeg: ff, Version: Version}
 }
 
 func (a *App) logf(f string, args ...any) {
@@ -1139,4 +1144,68 @@ func (a *App) CloseSetup() {
 	if a.phase == PhaseSetup && a.cfg.SetupDone {
 		a.phase = PhaseReady
 	}
+}
+
+// ---------- cập nhật ----------
+
+// CheckUpdate hỏi GitHub có bản mới không (nil = đang mới nhất). Bản "dev" không kiểm tra.
+func (a *App) CheckUpdate() (*update.Info, error) {
+	if Version == "dev" {
+		return nil, nil
+	}
+	ctx, cancel := context.WithTimeout(a.ctx, 20*time.Second)
+	defer cancel()
+	info, err := update.Check(ctx, Version)
+	if err != nil {
+		return nil, err
+	}
+	a.mu.Lock()
+	a.upd = info
+	a.mu.Unlock()
+	if info != nil {
+		a.logf("có bản mới %s", info.Version)
+	}
+	return info, nil
+}
+
+// ApplyUpdate tải bản mới, kiểm mã, thay exe rồi khởi động lại app.
+func (a *App) ApplyUpdate() error {
+	a.mu.Lock()
+	info := a.upd
+	busy := a.phase == PhaseCountdown || a.phase == PhaseStarting || a.phase == PhaseLive || a.phase == PhaseEnding
+	if a.updating {
+		a.mu.Unlock()
+		return errors.New("đang cập nhật")
+	}
+	if busy {
+		a.mu.Unlock()
+		return errors.New("đang live, END xong rồi hãy cập nhật")
+	}
+	if info == nil {
+		a.mu.Unlock()
+		return errors.New("không có bản mới")
+	}
+	a.updating = true
+	a.mu.Unlock()
+	defer func() {
+		a.mu.Lock()
+		a.updating = false
+		a.mu.Unlock()
+	}()
+
+	a.logf("đang tải bản %s", info.Version)
+	newPath, err := update.Download(a.ctx, info, func(done, total int64) {
+		runtime.EventsEmit(a.ctx, "update-progress", map[string]int64{"done": done, "total": total})
+	})
+	if err != nil {
+		a.logf("cập nhật lỗi: %v", err)
+		return err
+	}
+	if err := update.Install(newPath); err != nil {
+		a.logf("cập nhật lỗi: %v", err)
+		return err
+	}
+	a.logf("đã cài bản %s, khởi động lại", info.Version)
+	runtime.Quit(a.ctx)
+	return nil
 }
