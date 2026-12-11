@@ -6,3 +6,4 @@ frontend/package.json.md5
 *.ts
 !frontend/**/*.ts
 test.flv
+internal/capture/ffbin/

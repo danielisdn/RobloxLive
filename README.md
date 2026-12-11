@@ -2,8 +2,11 @@
 
 App Windows phát live Roblox chỉ với 1 nút: tự soạn bài live tập kế tiếp, mở game, phát cùng lúc lên YouTube, Facebook Page và TikTok, bấm END thì kết thúc và đưa bản ghi lên công khai.
 
-## Chạy
-Để `RobloxLive.exe` và `ffmpeg.exe` chung một thư mục (`build\bin\`). Máy cần Windows 10/11, có cài Roblox (hoặc Bloxstrap).
+## Tải về & chạy
+Vào mục **Releases** của repo, tải `RobloxLive.exe` rồi mở lên là chạy, không phải cài gì thêm (ffmpeg đã nằm sẵn trong file).
+- Cần Windows 10/11 và đã cài Roblox (hoặc Bloxstrap).
+- Lần mở đầu app bung ffmpeg ra `%LOCALAPPDATA%\RobloxLive` nên chậm vài giây.
+- Windows SmartScreen có thể hiện "Windows protected your PC" vì file chưa ký số: bấm *More info → Run anyway*.
 
 Lần đầu app mở màn **Cài đặt**:
 1. **Nền tảng**: bật nơi muốn phát.
@@ -26,11 +29,22 @@ Tạo Facebook App có Facebook Login, thêm `http://localhost:53682/` vào *Val
 - Key và token nằm trong Windows Credential Manager, với tên bắt đầu bằng `RobloxLive:`.
 - `session.json` lưu buổi đang live, để nếu app bị tắt giữa chừng thì lần mở sau vẫn bấm END được.
 
-## Phát triển
+## Build từ code
+Cần cài: [Go](https://go.dev/dl/) 1.26+, [Node.js](https://nodejs.org/) 20+, Wails CLI:
 ```
-wails dev                         # chạy thử
-wails build -clean -ldflags "-s -w"
+go install github.com/wailsapp/wails/v2/cmd/wails@latest
+```
+Rồi:
+```
+wails dev                                   # chạy thử (cần ffmpeg trong PATH)
+wails build                                 # ra build\bin\RobloxLive.exe, đặt ffmpeg.exe cạnh nó
+powershell -ExecutionPolicy Bypass -File scripts\build-release.ps1   # 1 file exe có nhúng sẵn ffmpeg
 go test ./internal/...
-go run ./cmd/capturetest -t 8     # thử quay + mã hoá ra file test.flv
+go run ./cmd/capturetest -t 8               # thử quay + mã hoá ra test.flv
 ```
-Cấu trúc: `internal/capture` (WASAPI + ffmpeg: mã hoá 1 lần rồi chia luồng cho từng đích, đích nào rớt thì tự nối lại), `internal/platform` (YouTube/Facebook API), `internal/episode`, `internal/thumb`, `internal/roblox`, `frontend/src/main.js`.
+Phải build bằng `wails build` chứ không dùng `go build` trực tiếp, vì thư mục `frontend/dist` do Wails tạo ra.
+
+Cấu trúc: `internal/capture` (WASAPI + ffmpeg: mã hoá 1 lần rồi chia luồng cho từng đích, đích nào rớt thì tự nối lại; `bundle.go` nhúng ffmpeg), `internal/platform` (YouTube/Facebook API), `internal/episode`, `internal/thumb`, `internal/roblox`, `frontend/src/main.js`.
+
+## Giấy phép ffmpeg
+Bản phát hành nhúng ffmpeg build của gyan.dev (giấy phép GPL). Mã nguồn ffmpeg ở https://ffmpeg.org và https://www.gyan.dev/ffmpeg/builds/.

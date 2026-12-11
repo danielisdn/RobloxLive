@@ -19,7 +19,7 @@ import (
 
 const createNoWindow = 0x08000000
 
-// FFmpeg tìm ffmpeg.exe: cạnh file app → thư mục bin cạnh app → PATH.
+// FFmpeg tìm ffmpeg.exe: cạnh file app → bản nhúng sẵn trong app (bung ra lần đầu) → PATH.
 func FFmpeg() (string, error) {
 	if exe, err := os.Executable(); err == nil {
 		dir := filepath.Dir(exe)
@@ -28,6 +28,9 @@ func FFmpeg() (string, error) {
 				return p, nil
 			}
 		}
+	}
+	if p, err := bundled(); p != "" || err != nil {
+		return p, err
 	}
 	if p, err := exec.LookPath("ffmpeg"); err == nil {
 		return p, nil
